@@ -5,7 +5,10 @@
 # ./mvnw (Maven >= 3.9 from Maven Central, distributionSha256Sum) with trusted checksums: every
 # artifact and plugin must match .mvn/checksums (SHA-512), a missing one fails too (review F5:
 # --strict-checksums alone only compares with the repository's own checksum files).
-#   asome_ci.sh test DIR OUT     tests of the project in DIR; reports and metrics.json into OUT
+#   asome_ci.sh test DIR OUT [LIST]
+#                                tests of the project in DIR; reports, stack.txt and metrics.json into OUT.
+#                                With LIST (a file of relative test file paths, one per line; fail-to-pass-run)
+#                                only those tests run; the web stack then runs nothing
 #   asome_ci.sh build DIR        docker build of DIR when it has a Dockerfile (nothing is pushed)
 set -Eeuo pipefail
 shopt -s globstar nullglob
@@ -13,6 +16,31 @@ shopt -s globstar nullglob
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cmd="${1:-}"
 dir="$(cd "${2:?project directory}" && pwd)"
+sel=() # the selected test files (relative paths), empty = the whole suite
+
+read_selection() {
+  # read_selection LIST: every line a plain relative path of a regular file in DIR, else the run fails
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$line" ]] || continue
+    case "$line" in
+      /* | -* | *..* | *[[:cntrl:]]*) echo "unsafe path in the test list"; return 1 ;;
+    esac
+    [[ -f "$dir/$line" && ! -L "$dir/$line" ]] || { echo "not a regular file in the test list"; return 1; }
+    sel+=("$line")
+  done <"$1"
+}
+
+java_classes() {
+  # fully qualified class names of the selected src/test/{java,kotlin,groovy} files
+  local f
+  for f in "${sel[@]}"; do
+    if [[ "$f" =~ (^|/)src/test/(java|kotlin|groovy)/(.+)\.(java|kt|groovy)$ ]]; then
+      local c="${BASH_REMATCH[3]}"
+      echo "${c//\//.}"
+    fi
+  done
+}
 
 stack() {
   if [[ -f "$dir/gradlew" || -f "$dir/build.gradle" || -f "$dir/build.gradle.kts" ]]; then
@@ -21,6 +49,8 @@ stack() {
     echo maven
   elif [[ -f "$dir/pyproject.toml" || -f "$dir/requirements-dev.lock" || -f "$dir/requirements.lock" ]]; then
     echo python
+  elif [[ -n "$(find "$dir" \( -name .git -o -name node_modules -o -name vendor \) -prune -o -type f \( -name '*.php' -o -name '*.js' -o -name '*.mjs' -o -name '*.html' -o -name '*.htm' \) -print -quit)" ]]; then
+    echo web
   else
     echo none
   fi
@@ -53,7 +83,7 @@ test_python() {
   [[ -n "$lock" ]] || { echo "Python: chybí requirements-dev.lock nebo requirements.lock (s hashi)"; return 1; }
   python3 -m venv "$out/venv" || return 1
   "$out/venv/bin/pip" install --quiet --require-hashes -r "$dir/$lock" || return 1
-  (cd "$dir" && "$out/venv/bin/python" "$here/pycov.py" --junit "$out/reports/junit.xml" --json "$out/coverage.json" -- -q)
+  (cd "$dir" && "$out/venv/bin/python" "$here/pycov.py" --junit "$out/reports/junit.xml" --json "$out/coverage.json" -- -q "${sel[@]}")
 }
 
 verify_gradle_wrapper() {
@@ -77,8 +107,12 @@ test_gradle() {
   [[ -f "$dir/gradle/verification-metadata.xml" ]] || { echo "chybí gradle/verification-metadata.xml (ověření závislostí)"; return 1; }
   verify_gradle_wrapper "$props" || return 1
   java_home
-  (cd "$dir" && ./gradlew --no-daemon --stacktrace test) || status=$?
-  if grep -qs jacoco "$dir"/build.gradle* "$dir"/*/build.gradle*; then
+  local filter=() cont=() c
+  if ((${#sel[@]} > 0)); then cont=(--continue); fi
+  while IFS= read -r c; do filter+=(--tests "$c"); done < <(java_classes)
+  if ((${#sel[@]} > 0 && ${#filter[@]} == 0)); then echo "no Gradle test class in the selection"; return 1; fi
+  (cd "$dir" && ./gradlew --no-daemon --stacktrace test "${cont[@]}" "${filter[@]}") || status=$?
+  if ((${#sel[@]} == 0)) && grep -qs jacoco "$dir"/build.gradle* "$dir"/*/build.gradle*; then
     (cd "$dir" && ./gradlew --no-daemon jacocoTestReport) || status=$((status ? status : 1))
   fi
   collect "$out" '**/build/test-results/test/*.xml' '**/build/reports/jacoco/test/jacocoTestReport.xml'
@@ -113,6 +147,12 @@ test_maven() {
     -Daether.trustedChecksumsSource.summaryFile=true
     "-Daether.trustedChecksumsSource.summaryFile.basedir=$dir/.mvn/checksums"
   )
+  local classes
+  classes="$(java_classes | paste -sd, -)"
+  if ((${#sel[@]} > 0)); then
+    [[ -n "$classes" ]] || { echo "no Maven test class in the selection"; return 1; }
+    trusted+=("-Dtest=$classes" -Dsurefire.failIfNoSpecifiedTests=false)
+  fi
   (cd "$dir" && env -u MAVEN_ARGS -u MVNW_REPOURL ./mvnw -B "${trusted[@]}" verify) || status=$?
   collect "$out" '**/target/surefire-reports/TEST-*.xml' '**/target/site/jacoco/jacoco.xml'
   return "$status"
@@ -123,13 +163,18 @@ case "$cmd" in
     out="${3:?output directory}"
     mkdir -p "$out/reports"
     out="$(cd "$out" && pwd)"
+    if [[ -n "${4:-}" ]]; then read_selection "$4" || exit 1; fi
     kind="$(stack)"
     echo "stack: $kind"
+    echo "$kind" > "$out/stack.txt"
     status=0
     case "$kind" in
       python) test_python "$out" || status=$? ;;
       gradle) test_gradle "$out" || status=$? ;;
       maven) test_maven "$out" || status=$? ;;
+      web)
+        if ((${#sel[@]} == 0)); then python3 "$here/webcheck.py" "$dir" "$out/reports/junit.xml" || status=$?; fi
+        ;;
       *) echo "no recognised project: no tests" ;;
     esac
     python3 "$here/test_guard.py" summarize "$out" > "$out/metrics.json"
@@ -144,7 +189,7 @@ case "$cmd" in
     fi
     ;;
   *)
-    echo "usage: asome_ci.sh test DIR OUT | build DIR" >&2
+    echo "usage: asome_ci.sh test DIR OUT [LIST] | build DIR" >&2
     exit 2
     ;;
 esac
