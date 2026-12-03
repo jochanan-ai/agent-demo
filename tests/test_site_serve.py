@@ -7,6 +7,7 @@ regression in the guard or in the MIME types fails here.
 from __future__ import annotations
 
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -27,6 +28,7 @@ from site_serve import (
     is_served,
     main,
     parse_args,
+    port_number,
     resolve_request_target,
 )
 
@@ -92,6 +94,56 @@ def test_argument_defaults_and_overrides(monkeypatch) -> None:
     monkeypatch.setenv("PORT", "9005")
     assert parse_args([]).port == 9005
     assert parse_args(["--port", "9001", "--host", "0.0.0.0"]).host == "0.0.0.0"
+
+
+@pytest.mark.parametrize("value", ["abc", "", "80.5", "8080x", "-1", "65536"])
+def test_an_unusable_port_is_an_argparse_error(monkeypatch, capsys, value: str) -> None:
+    # argparse answers with usage and exit code 2; a traceback from int() is not an option
+    monkeypatch.setenv("PORT", value)
+    with pytest.raises(SystemExit) as error:
+        parse_args([])
+    assert error.value.code == 2
+    stderr = capsys.readouterr().err
+    assert "invalid port" in stderr
+    assert "Traceback" not in stderr
+
+
+@pytest.mark.parametrize("value", ["abc", "-1", "65536"])
+def test_an_unusable_port_option_is_an_argparse_error(capsys, value: str) -> None:
+    with pytest.raises(SystemExit) as error:
+        parse_args(["--port", value])
+    assert error.value.code == 2
+    assert "invalid port" in capsys.readouterr().err
+
+
+def test_a_valid_port_is_still_accepted(monkeypatch) -> None:
+    monkeypatch.setenv("PORT", "0")
+    assert parse_args([]).port == 0
+    assert parse_args(["--port", "65535"]).port == 65535
+    assert port_number("8080") == 8080
+
+
+def test_an_explicit_port_wins_over_the_environment(monkeypatch) -> None:
+    monkeypatch.setenv("PORT", "abc")
+    assert parse_args(["--port", "9002"]).port == 9002
+
+
+def test_an_invalid_port_ends_the_program_cleanly() -> None:
+    # the reported bug: `PORT=abc python -m site_serve` must not print a traceback
+    environment = {**os.environ, "PORT": "abc"}
+    result = subprocess.run(
+        [sys.executable, "-m", "site_serve"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=environment,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 2, output
+    assert "invalid port" in output, output
+    assert "Traceback" not in output, output
+    assert "ValueError" not in output, output
 
 
 # ---------- serving ----------

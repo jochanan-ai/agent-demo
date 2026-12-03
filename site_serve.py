@@ -91,12 +91,25 @@ def build_server(host: str = HOST, port: int = DEFAULT_PORT) -> ThreadingHTTPSer
     return ThreadingHTTPServer((host, port), Handler)
 
 
+def port_number(text: str) -> int:
+    """`--port`/`PORT` value: anything unusable becomes an argparse error (exit code 2, no traceback)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid port {text!r}: expected an integer") from None
+    if not 0 <= value <= 65535:
+        raise argparse.ArgumentTypeError(f"invalid port {text!r}: expected 0-65535")
+    return value
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Serve the static site from this directory.")
+    # The default stays a string so argparse passes it through `type` as well: an invalid PORT then
+    # fails like an invalid --port instead of raising ValueError from int() here.
     parser.add_argument(
         "--port",
-        type=int,
-        default=int(os.environ.get("PORT", DEFAULT_PORT)),
+        type=port_number,
+        default=os.environ.get("PORT", str(DEFAULT_PORT)),
         help="TCP port to listen on (default: %(default)s)",
     )
     parser.add_argument("--host", default=HOST, help="address to bind (default: %(default)s)")
