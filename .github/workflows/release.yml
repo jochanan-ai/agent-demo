@@ -9,9 +9,12 @@
 #                  asome checks the key and the signed annotations repo/workflow/ref.
 #   keyless        (opt-in) Fulcio certificate of this workflow on main; repository name, workflow
 #                  and commit go to the PUBLIC Rekor log. asome checks identity and workflow claims.
-#   build            read-only: build the image into an OCI archive and scan it with Trivy
+#   build            read-only: build the image into an OCI archive and scan it with Trivy; its output is the
+#                    sha256 of the archive, taken before the upload and the scanner (third-party code) see it,
+#                    and only after the scan passed (as asome-platform's images.yml, A07-01)
 #   publish          packages:write, the key from the environment, no third-party code except
-#                    cosign-installer: push exactly the scanned archive and sign its digest
+#                    cosign-installer, skopeo from the runner image only (never installed here): push exactly
+#                    the scanned archive (the sha256 the build job gave) and sign its digest
 #   publish-keyless  the same with id-token:write instead of the key (only when chosen)
 name: release
 on:
@@ -32,6 +35,9 @@ jobs:
       contents: read
     outputs:
       image: ${{ steps.check.outputs.image }}
+      # the archive's sha256, only after a passed scan: an artifact can be deleted and uploaded again with the
+      # run's token, a job's output cannot (publish refuses any other archive)
+      sha256: ${{ steps.passed.outcome == 'success' && steps.archive.outputs.sha256 || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,8 +46,11 @@ jobs:
         id: check
         run: |
           if [ -f Dockerfile ]; then echo "image=true" >> "$GITHUB_OUTPUT"; else echo "no Dockerfile: nothing to release"; fi
+      # BuildKit pinned by digest as in asome-platform's images.yml (A07-04)
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.check.outputs.image == 'true'
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
       - name: Build into an OCI archive (nothing is pushed here)
         if: steps.check.outputs.image == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -51,7 +60,12 @@ jobs:
           provenance: false
           sbom: false
           outputs: type=oci,dest=${{ runner.temp }}/out/image.tar
-      # Upload first: the artifact is immutable, so the scanner cannot change what is published.
+      # what publish may push: taken before the upload and the scanner see the archive
+      - name: Digest of the archive
+        id: archive
+        if: steps.check.outputs.image == 'true'
+        run: echo "sha256=$(sha256sum "$RUNNER_TEMP/out/image.tar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      # Upload first; what is pushed is only the archive with the sha256 above (an artifact is replaceable).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.check.outputs.image == 'true'
         with:
@@ -72,10 +86,16 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           input: ${{ runner.temp }}/oci
-          version: v0.76.1
+          version: v0.76.2
           ignore-unfixed: true
           severity: CRITICAL,HIGH
           exit-code: "1"
+      - name: The scan passed
+        id: passed
+        if: steps.check.outputs.image == 'true'
+        env:
+          SHA256: ${{ steps.archive.outputs.sha256 }}
+        run: '[[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no digest of the archive"; exit 1; }'
 
   publish:
     needs: build
@@ -97,11 +117,18 @@ jobs:
         env:
           ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WANT_SHA256: ${{ needs.build.outputs.sha256 }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           set -euo pipefail
           [ -n "$RELEASE_SIGNING_KEY" ] || { echo "RELEASE_SIGNING_KEY missing in environment release: make f5-release-key REPO=<name> (asome-platform)"; exit 1; }
-          command -v skopeo >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q skopeo; }
+          # skopeo from the runner image only: nothing is installed in the job that holds packages write (A07-10)
+          command -v skopeo >/dev/null || { echo "::error::no skopeo in the runner image"; exit 1; }
+          have=$(sha256sum "$RUNNER_TEMP/in/image.tar" | cut -d ' ' -f 1)
+          if [[ ! "$WANT_SHA256" =~ ^[0-9a-f]{64}$ ]] || [ "$have" != "$WANT_SHA256" ]; then
+            echo "::error::the archive is not the one the build job scanned"
+            exit 1
+          fi
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$ACTOR" --password-stdin
           # cosign reads the Docker config, not skopeo's auth file (F5 live: "UNAUTHORIZED"), as images.yml
@@ -143,9 +170,16 @@ jobs:
         env:
           ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WANT_SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
           set -euo pipefail
-          command -v skopeo >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q skopeo; }
+          # skopeo from the runner image only: nothing is installed in the job that holds packages write (A07-10)
+          command -v skopeo >/dev/null || { echo "::error::no skopeo in the runner image"; exit 1; }
+          have=$(sha256sum "$RUNNER_TEMP/in/image.tar" | cut -d ' ' -f 1)
+          if [[ ! "$WANT_SHA256" =~ ^[0-9a-f]{64}$ ]] || [ "$have" != "$WANT_SHA256" ]; then
+            echo "::error::the archive is not the one the build job scanned"
+            exit 1
+          fi
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$ACTOR" --password-stdin
           # cosign reads the Docker config, not skopeo's auth file (F5 live: "UNAUTHORIZED"), as images.yml

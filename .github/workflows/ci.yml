@@ -2,6 +2,10 @@
 # Required checks (rulesets `ci` and `test-guard`, source GitHub Actions only):
 #   ci          the PR's tests with coverage, the image built (nothing is pushed)
 #   test-guard  base and PR compared: fewer tests, more skipped tests or lower coverage fails
+# Informative check `fail-to-pass` (pull requests; the dispatcher decides what it means): did a new or changed
+# test fail on the base and pass on the PR? One annotation `fail-to-pass` with one word (splněno, nesplněno,
+# nelze určit, netýká se). `fail-to-pass-run` runs the PR's tests on the base (agent code, writes no verdict);
+# `fail-to-pass` runs nothing of the PR and only its base copy of fail_to_pass.py.
 # Read-only token, no secrets, every action pinned to a commit SHA (Renovate updates the pins).
 # The comparison runs the base branch's script, never the PR's; base and PR run in separate jobs,
 # so the PR's code cannot touch the baseline. Changes of .github/ are T0: only the owner merges
@@ -39,6 +43,14 @@ jobs:
           echo "metrics=$(cat "$RUNNER_TEMP/head/metrics.json")" >> "$GITHUB_OUTPUT"
       - name: Build the image (not pushed)
         run: .github/scripts/asome_ci.sh build .
+      - name: JUnit of the PR for fail-to-pass
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: f2p-head
+          path: ${{ runner.temp }}/head/reports
+          if-no-files-found: ignore
+          retention-days: 1
 
   base-tests:
     if: github.event_name == 'pull_request'
@@ -64,6 +76,91 @@ jobs:
             echo "metrics=$(cat "$RUNNER_TEMP/base/metrics.json")" >> "$GITHUB_OUTPUT"
           else
             echo 'metrics={}' >> "$GITHUB_OUTPUT"
+          fi
+
+  fail-to-pass-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The PR's new and changed tests onto the base (the base's own script selects)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/f2p-sel"
+          if [ -f base/.github/scripts/fail_to_pass.py ]; then
+            (cd base && python3 .github/scripts/fail_to_pass.py select ../pr "$BASE_SHA" "$HEAD_SHA" "$RUNNER_TEMP/f2p-sel")
+          else
+            echo "the base has no fail_to_pass.py: nothing is selected"
+          fi
+      - name: Run only those tests on the base (failing is the point)
+        run: |
+          if [ -s "$RUNNER_TEMP/f2p-sel/files.txt" ] && [ -x base/.github/scripts/asome_ci.sh ]; then
+            base/.github/scripts/asome_ci.sh test base "$RUNNER_TEMP/f2p-run" "$RUNNER_TEMP/f2p-sel/files.txt" || true
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: f2p-run
+          path: ${{ runner.temp }}/f2p-run/reports
+          if-no-files-found: ignore
+          retention-days: 1
+
+  fail-to-pass:
+    needs: [ci, fail-to-pass-run]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The changed files and the stack come from git and the base tree, not from the artifact of the job
+      # that ran the PR's code; the PR is only fetched (a checkout runs nothing), never executed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          sparse-checkout: .github
+      - name: JUnit of the PR
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: f2p-head
+          path: ${{ runner.temp }}/f2p-head
+      - name: JUnit of the base run
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: f2p-run
+          path: ${{ runner.temp }}/f2p-run
+      - name: Verdict (the base's script only; nothing of the PR runs here)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -f base/.github/scripts/fail_to_pass.py ]; then
+            python3 base/.github/scripts/fail_to_pass.py verdict pr base "$BASE_SHA" "$HEAD_SHA" "$RUNNER_TEMP/f2p-head" "$RUNNER_TEMP/f2p-run"
+          else
+            echo "::notice title=fail-to-pass::nelze určit"
           fi
 
   test-guard:

@@ -26,3 +26,6 @@ opencode.json @jochanan-ai/owners
 opencode.jsonc @jochanan-ai/owners
 .claude/ @jochanan-ai/owners
 .mcp.json @jochanan-ai/owners
+# .gitattributes (export-ignore hides paths from the dispatcher's tarball): the root one and any other
+/.gitattributes @jochanan-ai/owners
+.gitattributes @jochanan-ai/owners
