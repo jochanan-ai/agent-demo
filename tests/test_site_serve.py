@@ -22,6 +22,7 @@ from site_serve import (
     HOST,
     Handler,
     ROOT,
+    SECURITY_HEADERS,
     build_server,
     is_served,
     main,
@@ -127,6 +128,62 @@ def test_manifest_is_valid_json(live_server: int) -> None:
 
 def test_missing_file_is_a_404(live_server: int) -> None:
     assert fetch(live_server, "/no-such-page.html")[0] == 404
+
+
+# ---------- security headers ----------
+
+
+def headers_of(port: int, path: str, method: str = "GET") -> tuple[int, dict[str, list[str]]]:
+    """Status and the security headers of one response, sent once per name."""
+    connection = HTTPConnection(HOST, port, timeout=5)
+    try:
+        connection.request(method, path)
+        response = connection.getresponse()
+        response.read()
+        return response.status, {name: response.headers.get_all(name) or [] for name in SECURITY_HEADERS}
+    finally:
+        connection.close()
+
+
+def expected_headers() -> dict[str, list[str]]:
+    return {name: [value] for name, value in SECURITY_HEADERS.items()}
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/", "/index.html", "/assets/css/styles.css", "/site.webmanifest", "/healthz", "/no-such-page.html"],
+)
+def test_every_response_carries_the_security_headers(live_server: int, path: str) -> None:
+    status, headers = headers_of(live_server, path)
+    assert status in (200, 404), path
+    assert headers == expected_headers(), path
+
+
+@pytest.mark.parametrize("path", ["/", "/index.html", "/healthz", "/no-such-page.html"])
+def test_head_responses_carry_the_security_headers(live_server: int, path: str) -> None:
+    status, headers = headers_of(live_server, path, method="HEAD")
+    assert status in (200, 404), path
+    assert headers == expected_headers(), path
+
+
+@pytest.mark.parametrize("path", ["/../prompt.md", "/%2e%2e/prompt.md"])
+def test_error_pages_carry_the_security_headers(live_server: int, path: str) -> None:
+    status, headers = headers_of(live_server, path)
+    assert status == 404, path
+    assert headers == expected_headers(), path
+
+
+def test_unsupported_method_error_carries_the_security_headers(live_server: int) -> None:
+    status, headers = headers_of(live_server, "/", method="POST")
+    assert status == 501
+    assert headers == expected_headers()
+
+
+def test_security_headers_are_declared_once() -> None:
+    assert SECURITY_HEADERS == {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+    }
 
 
 # ---------- health check ----------

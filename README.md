@@ -16,6 +16,9 @@ python3 -m site_serve          # http://127.0.0.1:8080/  (or: make serve)
 The server answers `GET /healthz` (and `HEAD /healthz`) with `200` and the body `ok`, so a
 supervisor or uptime check can watch it; a query string is ignored.
 
+Every response — the page, assets, `/healthz` and error pages, `HEAD` included — carries
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+
 ## Layout
 
 ```
