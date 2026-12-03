@@ -16,6 +16,8 @@ from pathlib import Path
 DEFAULT_PORT = 8080
 HOST = "127.0.0.1"
 ROOT = Path(__file__).resolve().parent
+HEALTH_PATH = "/healthz"
+HEALTH_BODY = b"ok"
 
 
 def is_served(target: Path) -> bool:
@@ -45,12 +47,27 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         return True
 
+    def _is_health_request(self) -> bool:
+        return urllib.parse.urlsplit(self.path).path == HEALTH_PATH
+
+    def _serve_health(self, include_body: bool) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(HEALTH_BODY)))
+        self.end_headers()
+        if include_body:
+            self.wfile.write(HEALTH_BODY)
+
     def do_GET(self) -> None:  # noqa: N802 (BaseHTTPRequestHandler API)
-        if self._guard():
+        if self._is_health_request():
+            self._serve_health(include_body=True)
+        elif self._guard():
             super().do_GET()
 
     def do_HEAD(self) -> None:  # noqa: N802 (BaseHTTPRequestHandler API)
-        if self._guard():
+        if self._is_health_request():
+            self._serve_health(include_body=False)
+        elif self._guard():
             super().do_HEAD()
 
     def log_message(self, format: str, *args: object) -> None:

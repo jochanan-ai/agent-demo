@@ -129,6 +129,43 @@ def test_missing_file_is_a_404(live_server: int) -> None:
     assert fetch(live_server, "/no-such-page.html")[0] == 404
 
 
+# ---------- health check ----------
+
+
+def test_healthz_is_ok(live_server: int) -> None:
+    status, body, mime = fetch(live_server, "/healthz")
+    assert status == 200
+    assert body == b"ok"
+    assert mime == "text/plain"
+
+
+@pytest.mark.parametrize("path", ["/healthz?x=1", "/healthz?", "/healthz#frag", "/healthz?x=1&y=2"])
+def test_healthz_ignores_query_and_fragment(live_server: int, path: str) -> None:
+    status, body, _ = fetch(live_server, path)
+    assert status == 200, path
+    assert body == b"ok", path
+
+
+def test_head_healthz_is_ok_without_a_body(live_server: int) -> None:
+    connection = HTTPConnection(HOST, live_server, timeout=5)
+    try:
+        connection.request("HEAD", "/healthz")
+        response = connection.getresponse()
+        body = response.read()
+    finally:
+        connection.close()
+    assert response.status == 200
+    assert body == b""
+    assert response.getheader("Content-Length") == "2"
+    assert response.headers.get_content_type() == "text/plain"
+
+
+def test_healthz_is_not_a_file_on_disk() -> None:
+    # the answer is produced by the handler, not by a file that could be served accidentally
+    assert not (ROOT / "healthz").exists()
+    assert resolve_request_target("/healthz") == (ROOT / "healthz").resolve()
+
+
 def test_traversal_is_a_404_and_leaks_nothing(live_server: int) -> None:
     for path in ("/../prompt.md", "/%2e%2e/prompt.md", "/assets/../../prompt.md"):
         status, body, _ = fetch(live_server, path)
