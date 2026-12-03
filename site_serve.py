@@ -22,7 +22,7 @@ HEALTH_BODY = b"ok"
 # content, so a MIME sniff or a leaked Referer can only add risk.
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
 }
 
 
