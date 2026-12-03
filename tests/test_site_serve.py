@@ -231,10 +231,63 @@ def test_unsupported_method_error_carries_the_security_headers(live_server: int)
     assert headers == expected_headers()
 
 
+def security_headers_of(port: int, path: str, method: str = "GET") -> tuple[int, bytes, dict[str, str | None]]:
+    """Status, body and the two security headers of one response, looked up by their literal names."""
+    connection = HTTPConnection(HOST, port, timeout=5)
+    try:
+        connection.request(method, path)
+        response = connection.getresponse()
+        body = response.read()
+        return (
+            response.status,
+            body,
+            {
+                "X-Content-Type-Options": response.getheader("X-Content-Type-Options"),
+                "Referrer-Policy": response.getheader("Referrer-Policy"),
+            },
+        )
+    finally:
+        connection.close()
+
+
+def expected_literal_security_headers() -> dict[str, str]:
+    # written out instead of derived from SECURITY_HEADERS: a weakened constant must fail here too
+    return {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+    }
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_the_page_carries_the_literal_security_headers(live_server: int, method: str) -> None:
+    status, _, headers = security_headers_of(live_server, "/index.html", method=method)
+    assert status == 200
+    assert headers == expected_literal_security_headers()
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_a_404_carries_the_literal_security_headers(live_server: int, method: str) -> None:
+    status, _, headers = security_headers_of(live_server, "/no-such-page.html", method=method)
+    assert status == 404
+    assert headers == expected_literal_security_headers()
+
+
+def test_healthz_carries_the_literal_security_headers_on_get_and_head(live_server: int) -> None:
+    status, body, headers = security_headers_of(live_server, "/healthz")
+    assert status == 200
+    assert body == b"ok"
+    assert headers == expected_literal_security_headers()
+
+    status, body, headers = security_headers_of(live_server, "/healthz", method="HEAD")
+    assert status == 200
+    assert body == b""
+    assert headers == expected_literal_security_headers()
+
+
 def test_security_headers_are_declared_once() -> None:
     assert SECURITY_HEADERS == {
         "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "no-referrer",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
     }
 
 

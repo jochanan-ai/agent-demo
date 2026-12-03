@@ -21,7 +21,7 @@ The port comes from `--port`, or from the `PORT` environment variable when the o
 argparse error on stderr and exit code 2.
 
 Every response — the page, assets, `/healthz` and error pages, `HEAD` included — carries
-`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`.
 
 ## Layout
 
