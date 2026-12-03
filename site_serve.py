@@ -18,6 +18,12 @@ HOST = "127.0.0.1"
 ROOT = Path(__file__).resolve().parent
 HEALTH_PATH = "/healthz"
 HEALTH_BODY = b"ok"
+# Sent with every response (pages, assets, /healthz, errors): the page embeds no third-party
+# content, so a MIME sniff or a leaked Referer can only add risk.
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 
 
 def is_served(target: Path) -> bool:
@@ -40,6 +46,13 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs) -> None:
         kwargs["directory"] = str(ROOT)
         super().__init__(*args, **kwargs)
+
+    def end_headers(self) -> None:
+        # end_headers is the single funnel of every response, send_error included, so the headers
+        # also cover 404s, HEAD answers and early protocol errors.
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
+        super().end_headers()
 
     def _guard(self) -> bool:
         if resolve_request_target(self.path) is None:
