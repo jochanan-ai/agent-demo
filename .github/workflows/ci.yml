@@ -6,6 +6,11 @@
 # test fail on the base and pass on the PR? One annotation `fail-to-pass` with one word (splněno, nesplněno,
 # nelze určit, netýká se). `fail-to-pass-run` runs the PR's tests on the base (agent code, writes no verdict);
 # `fail-to-pass` runs nothing of the PR and only its base copy of fail_to_pass.py.
+# Informative check `old-tests` (pull requests; a measurement, no gate): would the OLD versions of the modified test
+# files pass on the PR's code? One annotation `stare-testy` with one word (projdou, selžou, nelze určit, netýká se).
+# `old-tests-run` restores the merge-base versions in the PR checkout and runs them (agent code, writes no verdict);
+# `old-tests` runs nothing of the PR and only its base copy of fail_to_pass.py. Its own job, so `fail-to-pass` and
+# its needs stay as they are.
 # Read-only token, no secrets, every action pinned to a commit SHA (Renovate updates the pins).
 # The comparison runs the base branch's script, never the PR's; base and PR run in separate jobs,
 # so the PR's code cannot touch the baseline. Changes of .github/ are T0: only the owner merges
@@ -140,6 +145,9 @@ jobs:
           path: pr
           fetch-depth: 0
           sparse-checkout: .github
+          # trees and the blobs below 1 MiB come with the clone (head and merge-base files are read with
+          # `git show`, which must never need a login later); bigger blobs stay missing: nelze určit
+          filter: blob:limit=1m
       - name: JUnit of the PR
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -161,6 +169,106 @@ jobs:
             python3 base/.github/scripts/fail_to_pass.py verdict pr base "$BASE_SHA" "$HEAD_SHA" "$RUNNER_TEMP/f2p-head" "$RUNNER_TEMP/f2p-run"
           else
             echo "::notice title=fail-to-pass::nelze určit"
+          fi
+
+  old-tests-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+      - name: The modified test files (the base's own script selects, only when it knows select-old)
+        id: sel
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/old-sel"
+          if grep -q 'select-old' base/.github/scripts/fail_to_pass.py; then
+            (cd base && python3 .github/scripts/fail_to_pass.py select-old ../pr "$BASE_SHA" "$HEAD_SHA" "$RUNNER_TEMP/old-sel")
+          else
+            echo "the base cannot select old tests: the job old-tests says so"
+          fi
+          if [ -s "$RUNNER_TEMP/old-sel/files.txt" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.sel.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The merge-base versions of the modified tests back into the PR (the base's own script restores)
+        id: restore
+        if: steps.sel.outputs.run == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if (cd base && python3 .github/scripts/fail_to_pass.py restore-old ../pr "$BASE_SHA" "$HEAD_SHA"); then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Old tests on the new code (failing is the point; a refused restore runs nothing)
+        if: steps.restore.outputs.ok == 'true'
+        run: |
+          if [ -x base/.github/scripts/asome_ci.sh ]; then
+            base/.github/scripts/asome_ci.sh test pr "$RUNNER_TEMP/old-run" "$RUNNER_TEMP/old-sel/files.txt" || true
+          fi
+      - if: steps.restore.outputs.ok == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: old-run
+          path: ${{ runner.temp }}/old-run/reports
+          if-no-files-found: ignore
+          retention-days: 1
+
+  old-tests:
+    needs: [old-tests-run]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Same shape as fail-to-pass: git and the base tree decide, the PR is only fetched (a checkout runs nothing).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          sparse-checkout: .github
+          filter: blob:limit=1m
+      - name: JUnit of the old tests
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: old-run
+          path: ${{ runner.temp }}/old-run
+      - name: Verdict (the base's script only; nothing of the PR runs here)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if grep -q 'old-verdict' base/.github/scripts/fail_to_pass.py; then
+            python3 base/.github/scripts/fail_to_pass.py old-verdict pr base "$BASE_SHA" "$HEAD_SHA" "$RUNNER_TEMP/old-run"
+          else
+            echo "::notice title=stare-testy::nelze určit"
           fi
 
   test-guard:

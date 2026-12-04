@@ -45,6 +45,45 @@
         "major"
       ],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The type of the update as a label (addLabels keeps dependencies and security): the dispatcher merges only patch and minor without the owner (D-2026-12-04-renovate-t2-a-stare-testy)",
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "addLabels": [
+        "renovate:patch"
+      ]
+    },
+    {
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "addLabels": [
+        "renovate:minor"
+      ]
+    },
+    {
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "addLabels": [
+        "renovate:major"
+      ]
+    },
+    {
+      "matchUpdateTypes": [
+        "pin",
+        "digest",
+        "pinDigest",
+        "lockFileMaintenance",
+        "rollback",
+        "bump",
+        "replacement"
+      ],
+      "addLabels": [
+        "renovate:other"
+      ]
     }
   ]
 }
