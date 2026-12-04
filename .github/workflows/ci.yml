@@ -40,7 +40,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.12.16"
       - name: Tests with coverage (dependencies only with hashes or checksums)
         id: tests
         run: |
@@ -70,7 +70,7 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.12.16"
       - name: Tests of the base (failing tests still give a baseline)
         id: tests
         run: |
@@ -101,7 +101,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.12.16"
       - name: The PR's new and changed tests onto the base (the base's own script selects)
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -207,7 +207,7 @@ jobs:
       - if: steps.sel.outputs.run == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.12.16"
       - name: The merge-base versions of the modified tests back into the PR (the base's own script restores)
         id: restore
         if: steps.sel.outputs.run == 'true'
