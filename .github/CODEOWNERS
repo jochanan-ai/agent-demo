@@ -29,3 +29,9 @@ opencode.jsonc @jochanan-ai/owners
 # .gitattributes (export-ignore hides paths from the dispatcher's tarball): the root one and any other
 /.gitattributes @jochanan-ai/owners
 .gitattributes @jochanan-ai/owners
+# Renovate's configuration decides what is updated and from where (tiers.t0, D-2026-12-03-revize-tieru-autonomie): the
+# root one and any other
+/renovate.json* @jochanan-ai/owners
+/.renovaterc* @jochanan-ai/owners
+renovate.json* @jochanan-ai/owners
+.renovaterc* @jochanan-ai/owners
