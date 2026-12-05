@@ -15,6 +15,7 @@
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
   "rangeStrategy": "pin",
+  "separateMinorPatch": true,
   "labels": [
     "dependencies"
   ],
@@ -24,6 +25,12 @@
       "security"
     ],
     "minimumReleaseAge": null
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "* 0-5 1 * *"
+    ]
   },
   "pip-compile": {
     "managerFilePatterns": [
@@ -47,6 +54,17 @@
         "requires-python"
       ],
       "enabled": false
+    },
+    {
+      "description": "The python image moves only by digest and by patches of the minor the code runs on (python:3.12-slim in the Dockerfile of the app; the same rule as asome-platform's own): a new minor moves by hand together with the code, never in a PR of its own. A regex, because the docker versioning compares tags, not ranges. scripts/check/policies.py ties it to the tag of templates/demo-app/Dockerfile",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "python",
+        "docker.io/library/python"
+      ],
+      "allowedVersions": "/^3\\.12([.-]|$)/"
     },
     {
       "description": "Major versions only after approval on the dependency dashboard",
@@ -92,6 +110,21 @@
       ],
       "addLabels": [
         "renovate:other"
+      ]
+    },
+    {
+      "description": "The table of the PR body has an Update column (patch, minor, major): the dispatcher reads the type of the update from it too, independently of the labels (D-2026-12-05-renovate-t2-uplne). Nothing else may change the body of the PR (scripts/check/policies.py)",
+      "matchUpdateTypes": [
+        "patch",
+        "minor",
+        "major"
+      ],
+      "prBodyColumns": [
+        "Package",
+        "Update",
+        "Change",
+        "Age",
+        "Confidence"
       ]
     }
   ]
