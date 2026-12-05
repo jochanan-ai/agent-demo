@@ -3,7 +3,6 @@
   "extends": [
     "config:recommended",
     "docker:pinDigests",
-    "helpers:pinGitHubActionDigests",
     ":semanticCommitsDisabled"
   ],
   "timezone": "Europe/Prague",
@@ -33,11 +32,21 @@
   },
   "packageRules": [
     {
-      "description": "GitHub Actions in one PR (the dispatcher treats every Renovate PR as T1: your button)",
-      "matchManagers": [
-        "github-actions"
+      "description": "Everything under .github/ belongs to the template (make f5-github syncs it; its actions are updated in asome-platform): Renovate in an agent repository must not change it. A packageRule, not ignorePaths: ignorePaths is not mergeable, so it would replace the ignored paths of config:recommended",
+      "matchFileNames": [
+        ".github/**"
       ],
-      "groupName": "github actions"
+      "enabled": false
+    },
+    {
+      "description": "requires-python is a floor of the agent's own choice: rangeStrategy pin would turn it into ==x.y.z",
+      "matchManagers": [
+        "pep621"
+      ],
+      "matchDepTypes": [
+        "requires-python"
+      ],
+      "enabled": false
     },
     {
       "description": "Major versions only after approval on the dependency dashboard",
