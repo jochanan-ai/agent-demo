@@ -16,24 +16,27 @@ python3 -m site_serve          # http://127.0.0.1:8080/  (or: make serve)
 The server answers `GET /healthz` (and `HEAD /healthz`) with `200` and the body `ok`, so a
 supervisor or uptime check can watch it; a query string is ignored.
 
-`GET /api/ping` answers `200` with the JSON body `{"pong": true}` (`Content-Type:
-application/json`), a plain availability check of the API; a query string or fragment is ignored.
+`GET /api/ping` (and `HEAD /api/ping`) answers `200` with the JSON body `{"pong": true}`
+(`Content-Type: application/json; charset=utf-8`), a plain availability check of the API; a query
+string or fragment is ignored. The route lives in `app/server.py` (`PING_PATH`, `api_response`).
 
 The port comes from `--port`, or from the `PORT` environment variable when the option is absent
 (`PORT=9000 python3 -m site_serve`). A value that is not a port number ends the run with an
 argparse error on stderr and exit code 2.
 
-Every response — the page, assets, `/healthz` and error pages, `HEAD` included — carries
-`X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`.
+Every response — the page, assets, `/healthz`, `/api/ping` and error pages, `HEAD` included —
+carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`.
 
 ## Endpointy
 
-`site_serve.py` implements one route only, `HEALTH_PATH = "/healthz"`; any other path is resolved as
-a file under the served directory (`ROOT`), so `GET /api/info` is not a route and no such file exists.
+Two routes are answered by the handler itself, `/healthz` (`HEALTH_PATH`) in `site_serve.py` and the
+API routes of `app/server.py` (`PING_PATH = "/api/ping"`); any other path is resolved as a file under
+the served directory (`ROOT`), so `GET /api/info` is not a route and no such file exists.
 
 | Request | Response |
 |---|---|
 | `GET /healthz` | `200`, `Content-Type: text/plain; charset=utf-8`, body `ok` (`HEALTH_BODY = b"ok"`) |
+| `GET /api/ping` | `200`, `Content-Type: application/json; charset=utf-8`, body `{"pong": true}` (`PING_BODY`) |
 | `GET /api/info` | `404`, the error page of the static file handler (no `api/info` file in `ROOT`) |
 
 ## Layout
@@ -46,6 +49,7 @@ assets/img/favicon.svg         favicon (also used as the manifest icon)
 assets/img/avatar-placeholder.svg  stand-in portrait until the owner's photo arrives
 site.webmanifest               icon/theme metadata for deployment
 site_serve.py                  optional local static server (not needed to view the page)
+app/server.py                  the API routes of that server (`GET /api/ping`)
 tests/                         checks of the page and of that server
 ```
 
@@ -94,6 +98,6 @@ make test     # pytest with coverage (dependencies only from requirements-dev.lo
 make check    # node --check of the page's JavaScript, when node is available
 ```
 
-`site_serve.py` is the only Python code in the repository and it is optional tooling: the page is
-plain static files. It is tested so that CI keeps a real baseline (`.github/scripts/asome_ci.sh`
-detects a Python project from `requirements-dev.lock`).
+`site_serve.py` and `app/server.py` are the only Python code in the repository and both are optional
+tooling: the page is plain static files. They are tested so that CI keeps a real baseline
+(`.github/scripts/asome_ci.sh` detects a Python project from `requirements-dev.lock`).

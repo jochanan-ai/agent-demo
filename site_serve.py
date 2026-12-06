@@ -13,13 +13,14 @@ import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+# Re-exported: tests/test_site_serve.py reads site_serve.PING_BODY, and the route itself lives in app.server.
+from app.server import PING_BODY, ApiRoutes  # noqa: F401
+
 DEFAULT_PORT = 8080
 HOST = "127.0.0.1"
 ROOT = Path(__file__).resolve().parent
 HEALTH_PATH = "/healthz"
 HEALTH_BODY = b"ok"
-PING_PATH = "/api/ping"
-PING_BODY = b'{"pong": true}'
 # Sent with every response (pages, assets, /healthz, errors): the page embeds no third-party
 # content, so a MIME sniff or a leaked Referer can only add risk.
 SECURITY_HEADERS = {
@@ -42,7 +43,7 @@ def resolve_request_target(url_path: str) -> Path | None:
     return candidate if is_served(candidate) else None
 
 
-class Handler(SimpleHTTPRequestHandler):
+class Handler(ApiRoutes, SimpleHTTPRequestHandler):
     server_version = "personal-site"
 
     def __init__(self, *args, **kwargs) -> None:
@@ -65,9 +66,6 @@ class Handler(SimpleHTTPRequestHandler):
     def _is_health_request(self) -> bool:
         return urllib.parse.urlsplit(self.path).path == HEALTH_PATH
 
-    def _is_ping_request(self) -> bool:
-        return urllib.parse.urlsplit(self.path).path == PING_PATH
-
     def _serve_health(self, include_body: bool) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -76,24 +74,19 @@ class Handler(SimpleHTTPRequestHandler):
         if include_body:
             self.wfile.write(HEALTH_BODY)
 
-    def _serve_ping(self) -> None:
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(PING_BODY)))
-        self.end_headers()
-        self.wfile.write(PING_BODY)
-
     def do_GET(self) -> None:  # noqa: N802 (BaseHTTPRequestHandler API)
         if self._is_health_request():
             self._serve_health(include_body=True)
-        elif self._is_ping_request():
-            self._serve_ping()
+        elif self.serve_api(include_body=True):
+            return
         elif self._guard():
             super().do_GET()
 
     def do_HEAD(self) -> None:  # noqa: N802 (BaseHTTPRequestHandler API)
         if self._is_health_request():
             self._serve_health(include_body=False)
+        elif self.serve_api(include_body=False):
+            return
         elif self._guard():
             super().do_HEAD()
 
