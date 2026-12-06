@@ -26,6 +26,16 @@ argparse error on stderr and exit code 2.
 Every response — the page, assets, `/healthz` and error pages, `HEAD` included — carries
 `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`.
 
+## Endpointy
+
+`site_serve.py` implements one route only, `HEALTH_PATH = "/healthz"`; any other path is resolved as
+a file under the served directory (`ROOT`), so `GET /api/info` is not a route and no such file exists.
+
+| Request | Response |
+|---|---|
+| `GET /healthz` | `200`, `Content-Type: text/plain; charset=utf-8`, body `ok` (`HEALTH_BODY = b"ok"`) |
+| `GET /api/info` | `404`, the error page of the static file handler (no `api/info` file in `ROOT`) |
+
 ## Layout
 
 ```
