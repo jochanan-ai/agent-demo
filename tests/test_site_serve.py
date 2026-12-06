@@ -328,6 +328,41 @@ def test_healthz_is_not_a_file_on_disk() -> None:
     assert resolve_request_target("/healthz") == (ROOT / "healthz").resolve()
 
 
+# ---------- ping endpoint ----------
+
+
+def test_api_ping_answers_with_pong(live_server: int) -> None:
+    status, body, mime = fetch(live_server, "/api/ping")
+    assert status == 200
+    assert json.loads(body) == {"pong": True}
+    assert mime == "application/json"
+
+
+def test_api_ping_body_is_exactly_the_documented_json() -> None:
+    # written out instead of derived from PING_BODY: a changed constant must fail here too
+    assert json.loads(site_serve.PING_BODY) == {"pong": True}
+
+
+@pytest.mark.parametrize("path", ["/api/ping?x=1", "/api/ping?", "/api/ping#frag", "/api/ping?x=1&y=2"])
+def test_api_ping_ignores_query_and_fragment(live_server: int, path: str) -> None:
+    status, body, _ = fetch(live_server, path)
+    assert status == 200, path
+    assert json.loads(body) == {"pong": True}, path
+
+
+def test_api_ping_carries_the_literal_security_headers(live_server: int) -> None:
+    status, body, headers = security_headers_of(live_server, "/api/ping")
+    assert status == 200
+    assert json.loads(body) == {"pong": True}
+    assert headers == expected_literal_security_headers()
+
+
+def test_api_ping_is_not_a_file_on_disk() -> None:
+    # the answer is produced by the handler, not by a file that could be served accidentally
+    assert not (ROOT / "api" / "ping").exists()
+    assert resolve_request_target("/api/ping") == (ROOT / "api" / "ping").resolve()
+
+
 def test_traversal_is_a_404_and_leaks_nothing(live_server: int) -> None:
     for path in ("/../prompt.md", "/%2e%2e/prompt.md", "/assets/../../prompt.md"):
         status, body, _ = fetch(live_server, path)

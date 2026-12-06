@@ -16,6 +16,9 @@ python3 -m site_serve          # http://127.0.0.1:8080/  (or: make serve)
 The server answers `GET /healthz` (and `HEAD /healthz`) with `200` and the body `ok`, so a
 supervisor or uptime check can watch it; a query string is ignored.
 
+`GET /api/ping` answers `200` with the JSON body `{"pong": true}` (`Content-Type:
+application/json`), a plain availability check of the API; a query string or fragment is ignored.
+
 The port comes from `--port`, or from the `PORT` environment variable when the option is absent
 (`PORT=9000 python3 -m site_serve`). A value that is not a port number ends the run with an
 argparse error on stderr and exit code 2.
