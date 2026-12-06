@@ -13,6 +13,9 @@ import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+# Re-exported: tests/test_site_serve.py reads site_serve.PING_BODY, and the route itself lives in app.server.
+from app.server import PING_BODY, ApiRoutes  # noqa: F401
+
 DEFAULT_PORT = 8080
 HOST = "127.0.0.1"
 ROOT = Path(__file__).resolve().parent
@@ -40,7 +43,7 @@ def resolve_request_target(url_path: str) -> Path | None:
     return candidate if is_served(candidate) else None
 
 
-class Handler(SimpleHTTPRequestHandler):
+class Handler(ApiRoutes, SimpleHTTPRequestHandler):
     server_version = "personal-site"
 
     def __init__(self, *args, **kwargs) -> None:
@@ -74,12 +77,16 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 (BaseHTTPRequestHandler API)
         if self._is_health_request():
             self._serve_health(include_body=True)
+        elif self.serve_api(include_body=True):
+            return
         elif self._guard():
             super().do_GET()
 
     def do_HEAD(self) -> None:  # noqa: N802 (BaseHTTPRequestHandler API)
         if self._is_health_request():
             self._serve_health(include_body=False)
+        elif self.serve_api(include_body=False):
+            return
         elif self._guard():
             super().do_HEAD()
 
