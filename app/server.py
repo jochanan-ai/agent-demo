@@ -6,12 +6,15 @@ answered by the handler itself and never resolved as a file under the served dir
 
 from __future__ import annotations
 
+import json
 import urllib.parse
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler
 
 PING_PATH = "/api/ping"
 PING_BODY = b'{"pong": true}'
+TIME_PATH = "/api/time"
 JSON_CONTENT_TYPE = "application/json; charset=utf-8"
 
 
@@ -24,10 +27,24 @@ class Response:
     body: bytes
 
 
+def utc_now() -> datetime:
+    """The current time, aware of its zone (UTC)."""
+    return datetime.now(UTC)
+
+
+def time_body(now: datetime | None = None) -> bytes:
+    """The `{"time": "<ISO 8601 UTC>"}` JSON of the current time."""
+    moment = utc_now() if now is None else now
+    return json.dumps({"time": moment.isoformat()}).encode("utf-8")
+
+
 def api_response(url_path: str) -> Response | None:
     """The answer of an API route, or None when the path is not an API route."""
-    if urllib.parse.urlsplit(url_path).path == PING_PATH:
+    path = urllib.parse.urlsplit(url_path).path
+    if path == PING_PATH:
         return Response(200, JSON_CONTENT_TYPE, PING_BODY)
+    if path == TIME_PATH:
+        return Response(200, JSON_CONTENT_TYPE, time_body())
     return None
 
 
