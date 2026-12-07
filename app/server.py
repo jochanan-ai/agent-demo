@@ -12,7 +12,11 @@ from http.server import BaseHTTPRequestHandler
 
 PING_PATH = "/api/ping"
 PING_BODY = b'{"pong": true}'
+VERSION_PATH = "/api/version"
+VERSION_BODY = b'{"version": "1.0.0"}'
 JSON_CONTENT_TYPE = "application/json; charset=utf-8"
+
+ROUTES = {PING_PATH: PING_BODY, VERSION_PATH: VERSION_BODY}
 
 
 @dataclass(frozen=True)
@@ -26,9 +30,10 @@ class Response:
 
 def api_response(url_path: str) -> Response | None:
     """The answer of an API route, or None when the path is not an API route."""
-    if urllib.parse.urlsplit(url_path).path == PING_PATH:
-        return Response(200, JSON_CONTENT_TYPE, PING_BODY)
-    return None
+    body = ROUTES.get(urllib.parse.urlsplit(url_path).path)
+    if body is None:
+        return None
+    return Response(200, JSON_CONTENT_TYPE, body)
 
 
 class ApiRoutes:
