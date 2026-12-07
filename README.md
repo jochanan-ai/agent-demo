@@ -18,26 +18,35 @@ supervisor or uptime check can watch it; a query string is ignored.
 
 `GET /api/ping` (and `HEAD /api/ping`) answers `200` with the JSON body `{"pong": true}`
 (`Content-Type: application/json; charset=utf-8`), a plain availability check of the API; a query
-string or fragment is ignored. The route lives in `app/server.py` (`PING_PATH`, `api_response`).
+string or fragment is ignored. The routes live in `app/server.py` (`PING_PATH`, `TIME_PATH`,
+`VERSION_PATH`, `api_response`).
 
 The port comes from `--port`, or from the `PORT` environment variable when the option is absent
 (`PORT=9000 python3 -m site_serve`). A value that is not a port number ends the run with an
 argparse error on stderr and exit code 2.
 
-Every response — the page, assets, `/healthz`, `/api/ping` and error pages, `HEAD` included —
-carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`.
+Every response — the page, assets, `/healthz`, `/api/ping`, `/api/time`, `/api/version` and error
+pages, `HEAD` included — carries `X-Content-Type-Options: nosniff` and
+`Referrer-Policy: strict-origin-when-cross-origin`.
 
 ## Endpointy
 
-Two routes are answered by the handler itself, `/healthz` (`HEALTH_PATH`) in `site_serve.py` and the
-API routes of `app/server.py` (`PING_PATH = "/api/ping"`); any other path is resolved as a file under
-the served directory (`ROOT`), so `GET /api/info` is not a route and no such file exists.
+Three routes are answered by the handler itself, `/healthz` (`HEALTH_PATH`) in `site_serve.py` and the
+API routes of `app/server.py` (`PING_PATH = "/api/ping"`, `TIME_PATH = "/api/time"`,
+`VERSION_PATH = "/api/version"`); any other path is resolved as a file under the served directory
+(`ROOT`), so `GET /api/info` is not a route and no such file exists.
 
 | Request | Response |
 |---|---|
 | `GET /healthz` | `200`, `Content-Type: text/plain; charset=utf-8`, body `ok` (`HEALTH_BODY = b"ok"`) |
 | `GET /api/ping` | `200`, `Content-Type: application/json; charset=utf-8`, body `{"pong": true}` (`PING_BODY`) |
+| `GET /api/time` | `200`, `Content-Type: application/json; charset=utf-8`, body `{"time": "<ISO 8601 UTC>"}`, e.g. `{"time": "2024-02-29T12:34:56.789012+00:00"}` (built per request by `time_body()`) |
+| `GET /api/version` | `200`, `Content-Type: application/json; charset=utf-8`, body `{"version": "1.0.0"}` (`VERSION_BODY`) |
 | `GET /api/info` | `404`, the error page of the static file handler (no `api/info` file in `ROOT`) |
+
+`/api/time` and `/api/version` behave like `/api/ping`: `HEAD` answers the same status and headers
+without a body, and a query string or fragment is ignored (`/api/time?x=1` is the same route). A
+path below them (`/api/time/x`, `/api/version/x`) is not a route and stays a `404`.
 
 ## Layout
 
@@ -49,7 +58,7 @@ assets/img/favicon.svg         favicon (also used as the manifest icon)
 assets/img/avatar-placeholder.svg  stand-in portrait until the owner's photo arrives
 site.webmanifest               icon/theme metadata for deployment
 site_serve.py                  optional local static server (not needed to view the page)
-app/server.py                  the API routes of that server (`GET /api/ping`)
+app/server.py                  the API routes of that server (`GET /api/ping`, `/api/time`, `/api/version`)
 tests/                         checks of the page and of that server
 ```
 

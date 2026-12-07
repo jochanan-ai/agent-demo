@@ -8,9 +8,11 @@ them; these checks pin the status, the JSON body and the Content-Type of `GET /a
 from __future__ import annotations
 
 import json
+import re
 import threading
 from datetime import UTC, datetime, timedelta
 from http.client import HTTPConnection
+from pathlib import Path
 
 import pytest
 from app.server import (
@@ -27,6 +29,7 @@ from app.server import (
 from site_serve import HOST, SECURITY_HEADERS, build_server
 
 SECURITY_HEADER_NAMES = ("X-Content-Type-Options", "Referrer-Policy")
+README = Path(__file__).resolve().parent.parent / "README.md"
 
 
 @pytest.fixture()
@@ -243,3 +246,84 @@ def test_version_carries_the_security_headers(live_server: int, method: str) -> 
 def test_the_ping_answer_is_unchanged(live_server: int) -> None:
     status, body, mime, _ = request(live_server, "/api/ping")
     assert (status, json.loads(body), mime) == (200, {"pong": True}, "application/json")
+
+
+# ---------- README: the "Endpointy" section against the code ----------
+
+
+@pytest.fixture(scope="module")
+def endpoints_section() -> str:
+    """The body of the README's "Endpointy" section."""
+    text = README.read_text(encoding="utf-8")
+    match = re.search(r"^## Endpointy\n(?P<body>.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    assert match is not None, "README.md has no '## Endpointy' section"
+    return match.group("body")
+
+
+def documented_rows(section: str) -> list[tuple[str, str]]:
+    """(request cell, response cell) of every table row in the section."""
+    rows = []
+    for line in section.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 2 and cells[0].startswith("`"):
+            rows.append((cells[0], cells[1]))
+    return rows
+
+
+def documented_api_routes(section: str) -> dict[str, str]:
+    """Path -> response cell of every `/api/*` route documented in the section."""
+    routes: dict[str, str] = {}
+    for request_cell, response_cell in documented_rows(section):
+        match = re.fullmatch(r"`(GET|HEAD) (/api/[a-z]+)`", request_cell)
+        if match:
+            routes[match.group(2)] = response_cell
+    return routes
+
+
+def documented_status(response_cell: str) -> int:
+    """The status code the response cell documents."""
+    match = re.search(r"`(\d{3})`", response_cell)
+    assert match is not None, response_cell
+    return int(match.group(1))
+
+
+def test_the_endpointy_section_documents_time_and_version(endpoints_section: str) -> None:
+    rows = documented_rows(endpoints_section)
+    assert any("/api/time" in request for request, _ in rows), rows
+    assert any("/api/version" in request for request, _ in rows), rows
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [(PING_PATH, PING_BODY), (TIME_PATH, None), (VERSION_PATH, VERSION_BODY)],
+)
+def test_every_documented_api_route_exists(endpoints_section: str, path: str, body: bytes | None) -> None:
+    response_cell = documented_api_routes(endpoints_section).get(path)
+    assert response_cell is not None, path
+    assert api_response(path) is not None, path
+    assert documented_status(response_cell) == 200, response_cell
+    assert JSON_CONTENT_TYPE in response_cell, response_cell
+    if body is not None:
+        assert json.dumps(json.loads(body)) in response_cell, (path, response_cell)
+
+
+def test_the_documented_time_body_matches_the_code(endpoints_section: str) -> None:
+    response_cell = documented_api_routes(endpoints_section)[TIME_PATH]
+    examples = [value for value in re.findall(r'\{"time": "([^"]+)"\}', response_cell) if "<" not in value]
+    assert examples, response_cell
+    given = datetime(2024, 2, 29, 12, 34, 56, 789012, tzinfo=UTC)
+    assert examples[0] == given.isoformat()
+    assert json.loads(time_body(given)) == {"time": examples[0]}
+
+
+def test_every_code_api_route_is_documented(endpoints_section: str) -> None:
+    answered = {path for path, cell in documented_api_routes(endpoints_section).items() if documented_status(cell) == 200}
+    assert answered == {PING_PATH, TIME_PATH, VERSION_PATH}
+
+
+def test_no_documented_api_route_is_missing_from_the_code(endpoints_section: str) -> None:
+    for path, response_cell in documented_api_routes(endpoints_section).items():
+        exists = api_response(path) is not None
+        assert exists == (documented_status(response_cell) == 200), (path, response_cell)
