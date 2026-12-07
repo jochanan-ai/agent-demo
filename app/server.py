@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler
 PING_PATH = "/api/ping"
 PING_BODY = b'{"pong": true}'
 TIME_PATH = "/api/time"
+VERSION_PATH = "/api/version"
+VERSION_BODY = b'{"version": "1.0.0"}'
 JSON_CONTENT_TYPE = "application/json; charset=utf-8"
 
 
@@ -45,6 +47,8 @@ def api_response(url_path: str) -> Response | None:
         return Response(200, JSON_CONTENT_TYPE, PING_BODY)
     if path == TIME_PATH:
         return Response(200, JSON_CONTENT_TYPE, time_body())
+    if path == VERSION_PATH:
+        return Response(200, JSON_CONTENT_TYPE, VERSION_BODY)
     return None
 
 
