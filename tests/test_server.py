@@ -1,17 +1,27 @@
 """Checks of the API routes of `app.server`, driven through the real handler over a real socket.
 
 The routes are answered by the handler itself, so no file under the served directory can shadow
-them; these checks pin the status, the JSON body and the Content-Type of `GET /api/ping`.
+them; these checks pin the status, the JSON body and the Content-Type of `GET /api/ping` and
+`GET /api/time`.
 """
 
 from __future__ import annotations
 
 import json
 import threading
+from datetime import UTC, datetime, timedelta
 from http.client import HTTPConnection
 
 import pytest
-from app.server import JSON_CONTENT_TYPE, PING_BODY, PING_PATH, Response, api_response
+from app.server import (
+    JSON_CONTENT_TYPE,
+    PING_BODY,
+    PING_PATH,
+    TIME_PATH,
+    Response,
+    api_response,
+    time_body,
+)
 from site_serve import HOST, SECURITY_HEADERS, build_server
 
 SECURITY_HEADER_NAMES = ("X-Content-Type-Options", "Referrer-Policy")
@@ -62,7 +72,9 @@ def test_api_response_answers_ping_with_200_and_the_pong_json() -> None:
     assert json.loads(api_response("/api/ping").body) == {"pong": True}
 
 
-@pytest.mark.parametrize("path", ["/", "/index.html", "/healthz", "/api", "/api/other", "/api/ping/x"])
+@pytest.mark.parametrize(
+    "path", ["/", "/index.html", "/healthz", "/api", "/api/other", "/api/ping/x", "/api/time/x"]
+)
 def test_every_other_path_is_not_an_api_route(path: str) -> None:
     assert api_response(path) is None, path
 
@@ -100,3 +112,73 @@ def test_ping_carries_the_security_headers(live_server: int, method: str) -> Non
 
 def test_a_path_next_to_ping_stays_a_404(live_server: int) -> None:
     assert request(live_server, "/api/other")[0] == 404
+
+
+# ---------- time endpoint ----------
+
+
+def test_time_route_is_the_documented_one() -> None:
+    assert TIME_PATH == "/api/time"
+
+
+def test_api_response_answers_time_with_200_and_the_time_json() -> None:
+    response = api_response("/api/time")
+    assert response.status == 200
+    assert response.content_type == JSON_CONTENT_TYPE
+    assert list(json.loads(response.body)) == ["time"]
+
+
+def test_the_time_body_is_iso_8601_in_utc() -> None:
+    moment = datetime.fromisoformat(json.loads(time_body())["time"])
+    assert moment.utcoffset() == timedelta(0)
+
+
+def test_the_time_body_formats_the_moment_it_is_given() -> None:
+    given = datetime(2024, 2, 29, 12, 34, 56, 789012, tzinfo=UTC)
+    assert json.loads(time_body(given)) == {"time": given.isoformat()}
+    assert json.loads(time_body(given))["time"] == "2024-02-29T12:34:56.789012+00:00"
+
+
+def test_get_api_time_returns_200_and_a_utc_time(live_server: int) -> None:
+    status, body, mime, _ = request(live_server, "/api/time")
+    assert status == 200
+    assert mime == "application/json"
+    payload = json.loads(body)
+    assert isinstance(payload, dict) and list(payload) == ["time"]
+    moment = datetime.fromisoformat(payload["time"])
+    assert moment.utcoffset() == timedelta(0)
+
+
+def test_the_served_time_is_the_current_time(live_server: int) -> None:
+    before = datetime.now(UTC)
+    status, body, _, _ = request(live_server, "/api/time")
+    after = datetime.now(UTC)
+    assert status == 200
+    moment = datetime.fromisoformat(json.loads(body)["time"])
+    assert before <= moment <= after
+
+
+@pytest.mark.parametrize("path", ["/api/time?x=1", "/api/time?", "/api/time#frag", "/api/time?x=1&y=2"])
+def test_time_ignores_a_query_string_and_a_fragment(live_server: int, path: str) -> None:
+    status, body, _, _ = request(live_server, path)
+    assert status == 200, path
+    moment = datetime.fromisoformat(json.loads(body)["time"])
+    assert moment.utcoffset() == timedelta(0), path
+
+
+def test_head_api_time_answers_without_a_body(live_server: int) -> None:
+    status, body, mime, _ = request(live_server, "/api/time", method="HEAD")
+    assert status == 200
+    assert body == b""
+    assert mime == "application/json"
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_time_carries_the_security_headers(live_server: int, method: str) -> None:
+    status, _, _, headers = request(live_server, "/api/time", method=method)
+    assert status == 200
+    assert headers == dict(SECURITY_HEADERS)
+
+
+def test_a_path_next_to_time_stays_a_404(live_server: int) -> None:
+    assert request(live_server, "/api/time/x")[0] == 404
