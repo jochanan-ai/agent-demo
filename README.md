@@ -110,3 +110,8 @@ make check    # node --check of the page's JavaScript, when node is available
 `site_serve.py` and `app/server.py` are the only Python code in the repository and both are optional
 tooling: the page is plain static files. They are tested so that CI keeps a real baseline
 (`.github/scripts/asome_ci.sh` detects a Python project from `requirements-dev.lock`).
+
+## Docker
+
+The base image of `Dockerfile` is `python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016`,
+pinned by digest by Renovate.
